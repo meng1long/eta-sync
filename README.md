@@ -4,8 +4,9 @@ Android 本地备份与同步工具 · Eta 数据同步
 
 在已 Root 的 Android 设备上，把 **Eta**（以及基于 Eta 的改版包）里的个人数据在本机多个安装包之间互相同步、整体导出为压缩包备份，或从已有备份中恢复。全部操作在本机完成，不经过任何服务器。
 
-- 应用名：Eta 同步（包名 `io.github.etasync`，versionName 2.0）
-- 组成：Android 应用（`app/`）+ 设备端同步脚本（`sync/eta_sync.sh`，运行位置 `/data/local/tmp/eta_sync.sh`）
+- 应用名：Eta 同步（包名 `io.github.etasync`，versionName 2.1）
+- 组成：Android 应用（`app/`）+ 设备端同步脚本（`sync/eta_sync.sh`，运行位置 `/data/local/tmp/eta_sync.sh`）+ SQLite 迁移工具 `eta_migrate_sqlite3`
+- v2.1 起 APK 自包含：`assets/` 内置 `eta_sync.sh` 与 `eta_migrate_sqlite3`，首次启动自动释放到 `/data/local/tmp`
 - 许可：MIT（见 [LICENSE](LICENSE)）
 
 ## 功能介绍
@@ -29,9 +30,25 @@ Android 本地备份与同步工具 · Eta 数据同步
 
 ## 下载安装
 
+### 推荐：v2.1 一体化安装包（自包含）
+
+- 下载地址：https://github.com/meng1long/eta-sync/releases/download/v2.1/eta-sync-v2.1.apk
+- 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.1.apk
+- 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
+- v2.1 起 APK 内置 `eta_sync.sh` 与 `eta_migrate_sqlite3`，首次启动自动释放到 `/data/local/tmp` 并补齐 busybox 路径，无需手动拷贝；仍需 Root 权限（首启会请求 su 授权）。
+
+| 项目 | 值 |
+| --- | --- |
+| 版本 | v2.1（versionName 2.1，versionCode 3） |
+| 包名 | `io.github.etasync` |
+| 内容 | APK 内置 `assets/eta_sync.sh` 与 `assets/eta_migrate_sqlite3`，首启自动释放 |
+| MD5 | `9e5ef8a8e33ba84fa03647929dc18daa` |
+| 大小 | 2191885 字节 |
+
+### 旧版：v2.0（需手动放置脚本）
+
 - 下载地址：https://github.com/meng1long/eta-sync/releases/download/v2.0/eta-sync-v2.0.apk
 - 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.0.apk
-- 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
 - 另一台手机首次安装：把 `tools/install_on_device.sh` 与 `sync/eta_sync.sh` 一起拷到手机执行 `su -c 'sh install_on_device.sh'`（脚本会自动探测 busybox / sqlite3、安装脚本并做只读自检，详见脚本开头注释）。
 
 | 项目 | 值 |
@@ -50,8 +67,9 @@ Android 本地备份与同步工具 · Eta 数据同步
   - 被同步的 Eta / 改版 Eta 包已安装并至少启动过一次（存在 `/data/user/0/<pkg>/databases/eta.db`）。
 - 设备端文件：
   - 同步脚本：`/data/local/tmp/eta_sync.sh`（由本仓库 `sync/eta_sync.sh` 拷贝过去，`chmod 755`）
-  - SQLite 工具：`/data/local/tmp/eta_migrate_sqlite3`（可执行文件，用于跨版本列结构差异时迁移 `eta.db`；未随仓库分发，请自行准备并放到该路径）
+  - SQLite 工具：`/data/local/tmp/eta_migrate_sqlite3`（可执行文件，用于跨版本列结构差异时迁移 `eta.db`；v2.1 起由 APK 内置并自动释放）
 - App 需要授予 Root 权限（通过 `su` 调用 `/data/local/tmp/eta_sync.sh`）。
+- v2.1 起这两项由 APK 自动部署，v2.0 及以下仍需手动放置。
 
 ## 构建步骤
 
@@ -81,7 +99,7 @@ eta_sync_github/
 ├── build_eta_sync.sh               # App 构建脚本（javac → D8 → aapt2 → zipalign → apksigner）
 ├── create_repo.sh                  # 一键在 GitHub 创建公开仓库并推送本目录
 ├── app/
-│   ├── AndroidManifest.xml         # 应用清单（io.github.etasync / 2.0）
+│   ├── AndroidManifest.xml         # 应用清单（io.github.etasync / 2.1）
 │   └── src/io/github/etasync/
 │       └── MainActivity.java       # App 全部界面与逻辑（含 REPO_URL 常量）
 ├── sync/

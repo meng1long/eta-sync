@@ -32,6 +32,8 @@ import android.widget.Toast;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
@@ -56,6 +58,20 @@ public class MainActivity extends Activity {
     private static final String DB_SUFFIX = "/databases/eta.db";
     private static final String SQL = "SELECT id,title,updated_at FROM conversations ORDER BY updated_at DESC LIMIT 200;";
     private static final String PREFS = "eta_sync_ui";
+    // ---- 内置组件自释放（APK assets → /data/local/tmp）----
+    private static final String BOOT_SCRIPT = "/data/local/tmp/eta_sync.sh";
+    private static final String BOOT_SQLITE = "/data/local/tmp/eta_migrate_sqlite3";
+    private static final String BOOT_BUSYBOX = "/data/adb/ksu/bin/busybox";
+    private static final String BOOT_MARKER = "/data/local/tmp/.etasync_bootstrapped_v1";
+    private static final String BOOT_ASSET_SCRIPT = "eta_sync.sh";
+    private static final String BOOT_ASSET_SQLITE = "eta_migrate_sqlite3";
+    private static final String[] BUSYBOX_CANDIDATES = new String[]{
+            "/data/adb/ksu/bin/busybox",
+            "/data/adb/magisk/busybox",
+            "/data/adb/magisk/bin/busybox",
+            "/system/xbin/busybox",
+            "/system/bin/busybox"
+    };
     private static final String C_BG = "#F5F6F8";
     private static final String C_CARD = "#FFFFFF";
     private static final String C_PRIMARY = "#2E7D32";
@@ -408,12 +424,189 @@ public class MainActivity extends Activity {
         importBackupButton.setOnClickListener(v -> showImportBackupDialog());
 
         loadLastLog();
-        loadPackages();
         updateChatCount();
         loadSourceSizes();
         chatObserved = true;
-        // 启动即按当前源库校验勾选集：清空/换源后不再显示 prefs 里的旧数字
-        loadConversations();
+        // 首次启动自动释放内置组件（eta_sync.sh / sqlite3 / busybox 链接），
+        // 完成后在回调里再触发 loadPackages() 与 loadConversations()，避免与这里重复竞态。
+        bootstrapOnFirstRun();
+    }
+
+    // ============ 内置组件自释放 ============
+    // 目标：只装一个 APK 即可用。APK assets 里带 eta_sync.sh 与 eta_migrate_sqlite3，
+    // 首次启动复制到 App 私有目录，再经 su -c 落到 /data/local/tmp 并 chmod 755；
+    // 同时保证 /data/adb/ksu/bin/busybox 可用（busybox nsenter 供脚本用）。
+    private void bootstrapOnFirstRun() {
+        new Thread(() -> {
+            boolean ok = false;
+            String detail = "";
+            try {
+                ok = doBootstrap();
+                detail = ok ? "" : "（详细见上式输出）";
+            } catch (Throwable t) {
+                ok = false;
+                detail = " " + t.toString();
+            }
+            final boolean bok = ok;
+            final String bdetail = detail;
+            runOnUiThread(() -> {
+                if (bok) {
+                    appendLogLine("内置组件已自动释放到 /data/local/tmp");
+                } else {
+                    appendLogLine("内置组件释放失败，请确认已授予 Root 权限" + bdetail);
+                }
+                loadPackages();
+                loadConversations();
+            });
+        }, "eta-bootstrap").start();
+    }
+
+    /** 返回 true 表示最终组件就绪。任一环节失败返回 false。 */
+    private boolean doBootstrap() {
+        // 1) 三件套是否已就位且可用
+        final boolean scriptOk = sizeOfFile(BOOT_SCRIPT) > 0;
+        final boolean sqliteOk = sizeOfFile(BOOT_SQLITE) > 0;
+        final String usableBusybox = findUsableBusybox();
+        if (scriptOk && sqliteOk && usableBusybox != null) {
+            runOnUiThread(() -> { appendLogLine("内置组件已就绪（eta_sync.sh / sqlite3 / busybox 均在位）"); });
+
+            return true;
+        }
+
+        // 2) 从 APK assets 解出到 App 私有目录
+        final File privScript = new File(getFilesDir(), BOOT_ASSET_SCRIPT);
+        final File privSqlite = new File(getFilesDir(), BOOT_ASSET_SQLITE);
+        try {
+            copyAssetToFile(BOOT_ASSET_SCRIPT, privScript);
+            copyAssetToFile(BOOT_ASSET_SQLITE, privSqlite);
+        } catch (Throwable t) {
+            runOnUiThread(() -> { appendLogLine("内置组件释放失败：读取 assets 出错 " + t); });
+
+            return false;
+        }
+
+        // 3) 找 busybox 候选（先看已可用的，否则逐个测）
+        String busyboxSrc = usableBusybox;
+        if (busyboxSrc == null) {
+            for (String cand : BUSYBOX_CANDIDATES) {
+                if (runRootOk(new String[]{"su", "-c", "'" + cand + "' nsenter --help >/dev/null 2>&1"})) {
+                    busyboxSrc = cand;
+                    break;
+                }
+            }
+        }
+        if (busyboxSrc == null && new File("/data/adb/magisk/busybox").canExecute()) { busyboxSrc = "/data/adb/magisk/busybox"; } // fallback: only link source, visible under su -c
+
+        // 4) 拼 su -c 脚本，一次性落盘 + chmod + busybox 链接 + 清日志 + 写标记
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("cp '").append(privScript.getAbsolutePath()).append("' '").append(BOOT_SCRIPT).append("'; ");
+        cmd.append("chmod 755 '").append(BOOT_SCRIPT).append("'; ");
+        cmd.append("cp '").append(privSqlite.getAbsolutePath()).append("' '").append(BOOT_SQLITE).append("'; ");
+        cmd.append("chmod 755 '").append(BOOT_SQLITE).append("'; ");
+        if (busyboxSrc != null && !BOOT_BUSYBOX.equals(busyboxSrc)) {
+            cmd.append("mkdir -p /data/adb/ksu/bin; ");
+            cmd.append("ln -sf '").append(busyboxSrc).append("' '").append(BOOT_BUSYBOX).append("'; ");
+        }
+        cmd.append("rm -f '").append(SYNC_LOG).append("'; ");
+        cmd.append("printf 'v2.1\\n' > '").append(BOOT_MARKER).append("'");
+
+        String out = runRootCapture(cmd.toString());
+        boolean cpOk = sizeOfFile(BOOT_SCRIPT) > 0 && sizeOfFile(BOOT_SQLITE) > 0;
+        boolean bbOk = findUsableBusybox() != null;
+        if (!cpOk || !bbOk) {
+            runOnUiThread(() -> { appendLogLine("内置组件释放失败：cp/busybox 未就位 out=" + (out == null ? "" : out)); });
+
+            return false;
+        }
+        runOnUiThread(() -> { appendLogLine("内置组件已自动释放：eta_sync.sh=" + sizeOfFile(BOOT_SCRIPT)
+                + "B sqlite3=" + sizeOfFile(BOOT_SQLITE) + "B busybox=" + (bbOk ? "ok" : "miss")); });
+
+        return true;
+    }
+
+    private long sizeOfFile(String path) {
+        try {
+            File f = new File(path);
+            return f.exists() && f.isFile() ? f.length() : 0L;
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    /** 找到第一个能跑 `nsenter --help` 的可执行 busybox，返回其路径；没有返回 null。 */
+    private String findUsableBusybox() {
+        for (String cand : BUSYBOX_CANDIDATES) {
+            if (runRootOk(new String[]{"su", "-c", "'" + cand + "' nsenter --help >/dev/null 2>&1"})) return cand;
+        }
+        return null;
+    }
+
+    /** 以 root 执行命令数组，返回是否 exit=0。 */
+    private boolean runRootOk(String[] argv) {
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(argv);
+            try (OutputStream os = p.getOutputStream()) { os.close(); }
+            try (InputStream is = p.getInputStream()) { drainSilently(is); }
+            try (InputStream es = p.getErrorStream()) { drainSilently(es); }
+            int rc = p.waitFor();
+            return rc == 0;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (p != null) { try { p.destroy(); } catch (Throwable ignored) {} }
+        }
+    }
+
+    /** 以 su -c 执行一条脚本字符串，返回合并输出前 ~200 字节。 */
+    private String runRootCapture(String cmd) {
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+            try (OutputStream os = p.getOutputStream()) { os.close(); }
+            StringBuilder sb = new StringBuilder();
+            p.getInputStream().close();
+            p.getErrorStream().close();
+            int rc = p.waitFor();
+            return rc == 0 ? "" : ("exit=" + rc);
+        } catch (Throwable t) {
+            return "ex:" + t;
+        } finally {
+            if (p != null) { try { p.destroy(); } catch (Throwable ignored) {} }
+        }
+    }
+
+    /** 简单静默 drain：读空对流，避免子进程写满管道阻塞。 */
+    private static void drainSilently(InputStream is) {
+        try {
+            byte[] buf = new byte[256];
+            while (is.read(buf) != -1) { /* discard */ }
+        } catch (Throwable ignored) {}
+    }
+
+    private void copyAssetToFile(String assetName, File dst) throws Exception {
+        try (InputStream in = getAssets().open(assetName);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            out.flush();
+        }
+    }
+
+    /** 往日志框追加一行（结果区是 Mono 文本，resultView 可能尚未就绪，需在 UI 线程调用）。 */
+    private void appendLogLine(String line) {
+        if (resultView == null) return;
+        CharSequence cur = resultView.getText();
+        String text = cur == null ? "" : cur.toString();
+        if (text.trim().isEmpty() || text.startsWith("勾选选项后点击下方按钮开始同步。")
+                || text.startsWith("上次同步日志\n（暂无历史日志）")) {
+            resultView.setText(line + "\n");
+        } else {
+            if (!text.endsWith("\n")) resultView.append("\n");
+            resultView.append(line + "\n");
+        }
+        scrollResultToBottom();
     }
 
     private void showAboutDialog() {

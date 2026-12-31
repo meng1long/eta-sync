@@ -4,8 +4,8 @@ APP=/data/local/tmp/eta/eta_sync_app
 BUILD=$APP/build
 OUT=$APP/out
 LK=/data/local/tmp/eta/relaymodule/deps
-JAVAC=/usr/lib/jvm/java-25-openjdk-arm64/bin/javac
-JAVA=/usr/lib/jvm/java-25-openjdk-arm64/bin/java
+JAVAC=/usr/bin/javac
+JAVA=/usr/bin/java
 AAPT2=/usr/bin/aapt2
 ZIPALIGN=/usr/bin/zipalign
 APKSIGNER=/usr/bin/apksigner
@@ -32,19 +32,28 @@ python3 -c "import zipfile; zipfile.ZipFile('$BUILD/apk/res.zip','w').close()"
   -R "$BUILD/apk/res.zip" --min-sdk-version 21 --target-sdk-version 30 \
   -o "$BUILD/unsigned.apk"
 
-echo "[4/7] add classes.dex (ZIP_STORED)..."
+echo "[4/7] add classes.dex + assets (ZIP_STORED)..."
 python3 - <<PY
-import zipfile
+import zipfile, os
 src = '$BUILD/unsigned.apk'
+extras = [
+    ('classes.dex', '$BUILD/classes.dex', 0o644),
+    ('assets/eta_sync.sh', '/data/local/tmp/eta_sync.sh', 0o644),
+    ('assets/eta_migrate_sqlite3', '/data/local/tmp/eta_migrate_sqlite3', 0o644),
+]
 with zipfile.ZipFile(src, 'a') as z:
-    zi = zipfile.ZipInfo('classes.dex')
-    zi.compress_type = zipfile.ZIP_STORED
-    zi.external_attr = 0o644 << 16
-    with open('$BUILD/classes.dex', 'rb') as f:
-        z.writestr(zi, f.read())
+    for name, path, mode in extras:
+        if not os.path.isfile(path):
+            raise SystemExit('MISSING source for ' + name + ': ' + path)
+        zi = zipfile.ZipInfo(name)
+        zi.compress_type = zipfile.ZIP_STORED
+        zi.external_attr = mode << 16
+        with open(path, 'rb') as f:
+            z.writestr(zi, f.read())
 with zipfile.ZipFile(src) as z:
+    print('  entry list:')
     for i in z.infolist():
-        print(' ', i.filename, i.file_size, i.compress_type)
+        print('   ', i.filename, i.file_size, i.compress_type)
 PY
 
 echo "[5/7] zipalign..."
