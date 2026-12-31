@@ -27,6 +27,20 @@ Android 本地备份与同步工具 · Eta 数据同步
   - 导入：列出可用备份（目录、`.tar.gz`、`.zip`），二次确认后恢复；恢复前会先把当前状态预留到 `/data/local/tmp/eta_sync_preimport_<时间>` 以便回退。
 - **实时日志**：结果区实时滚动显示脚本输出（日志文件 `/data/local/tmp/eta_sync.log`）。
 
+## 下载安装
+
+- 下载地址：https://github.com/meng1long/eta-sync/releases/download/v2.0/eta-sync-v2.0.apk
+- 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.0.apk
+- 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
+
+| 项目 | 值 |
+| --- | --- |
+| 版本 | v2.0（versionName 2.0，versionCode 2） |
+| 包名 | `io.github.etasync` |
+| 签名 | v1 / v2 / v3 全部通过 |
+| MD5 | `1d9d91bab0a281dce2da14dcd75f0f00` |
+| 大小 | 86405 字节 |
+
 ## 使用前提
 
 - 设备已获取 **Root**（实测环境为 OnePlus / ColorOS + **KernelSU**，Magisk 路径亦有兜底）。

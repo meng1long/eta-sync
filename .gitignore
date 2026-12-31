@@ -22,3 +22,6 @@ ui_dump*.xml
 *.keystore
 *.p12
 *.pfx
+
+# 发布的安装包（releases/ 目录下的 APK 需入库）
+!releases/*.apk
