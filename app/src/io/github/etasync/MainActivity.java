@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
     private static final String C_LOG_TEXT = "#E8EDF2";
     private static final String C_SHADOW = "#14000000";
     private static final String SYNC_LOG = "/data/local/tmp/eta_sync.log";
-    private static final String REPO_URL = "";
+    private static final String REPO_URL = "https://github.com/meng1long/eta-sync";
     private static final String KEY_CHAT = "opt_chat";
     private static final String KEY_SKILLS = "opt_skills_memory";
     private static final String KEY_TERMINAL = "opt_terminal";
