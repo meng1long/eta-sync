@@ -32,6 +32,7 @@ Android 本地备份与同步工具 · Eta 数据同步
 - 下载地址：https://github.com/meng1long/eta-sync/releases/download/v2.0/eta-sync-v2.0.apk
 - 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.0.apk
 - 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
+- 另一台手机首次安装：把 `tools/install_on_device.sh` 与 `sync/eta_sync.sh` 一起拷到手机执行 `su -c 'sh install_on_device.sh'`（脚本会自动探测 busybox / sqlite3、安装脚本并做只读自检，详见脚本开头注释）。
 
 | 项目 | 值 |
 | --- | --- |
@@ -86,7 +87,8 @@ eta_sync_github/
 ├── sync/
 │   └── eta_sync.sh                 # 设备端同步脚本（放在 /data/local/tmp/eta_sync.sh）
 ├── tools/
-│   └── set_repo_url.sh             # 把仓库地址写入 MainActivity.java 的 REPO_URL 并重建
+│   ├── set_repo_url.sh             # 把仓库地址写入 MainActivity.java 的 REPO_URL 并重建
+│   └── install_on_device.sh        # 新手机一键安装/自检脚本（探测 busybox / sqlite3、装脚本、跑 list）
 └── docs/
     ├── README.md                   # 源工程归档索引
     ├── 对话交接.md                  # 项目交接说明（功能、约束、实测结论、遗留）

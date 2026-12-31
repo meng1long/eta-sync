@@ -4,7 +4,7 @@
 # 默认目标: 保持 v2 行为, 仅 .mod 与 .coexist (若存在); 用 pkg=all 或 pkg=<包名> 选择全部/指定包
 # backup 原版支持: backup native / pkg=native / pkg=io.github.mangi.eta (只读 .backup, 不 force-stop 主包)
 # backup modified = 全部改版 CAND (同不传 pkg= 时的行为); 允许 native 与改版包混选
-if [ -x /data/adb/ksu/bin/busybox ]; then NS="/data/adb/ksu/bin/busybox nsenter -t 1 -m"; else NS="/data/adb/magisk/bin/busybox nsenter -t 1 -m"; fi
+if [ -x /data/adb/ksu/bin/busybox ]; then NS="/data/adb/ksu/bin/busybox nsenter -t 1 -m"; else NS="/data/adb/magisk/busybox nsenter -t 1 -m"; fi
 SYNC_RC=0
 SYNC_DONE=0
 MODE=sync
