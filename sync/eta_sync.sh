@@ -210,6 +210,11 @@ say "源库: $SRC_DB ($SRC_LABEL)"
 
 # 从 SELinux label 中提取第一个 api cat (u:object_r:app_data_file:s0:c56,c258,... -> 56)
 cat_of(){ echo "$1" | sed -n 's/.*:c\([0-9][0-9]*\).*/\1/p' | head -n 1; }
+# 通用: 直接读取目标 App 自己的 SELinux context, 不再写死第二类 c257/c258
+pkg_of_path(){ echo "$1" | sed -n 's#^/data/user/0/\([^/]*\).*#\1#p'; }
+app_ctx(){ _ac_p="$1"; [ -n "$_ac_p" ] || return 1
+  _ac_c=$($NS ls -ldZ "/data/user/0/$_ac_p" 2>/dev/null | sed -n 's/.*\(u:object_r:app_data_file:s0[^ ]*\).*/\1/p' | head -n 1)
+  printf '%s' "$_ac_c"; }
 # 取某包的 uid: cmd package list packages -U 优先, 回退 stat
 uid_of_pkg(){
   $NS cmd package list packages -U --user 0 2>/dev/null | sed -n "s/^package:$1 uid:\([0-9][0-9]*\)$/\1/p" | head -n 1
@@ -673,7 +678,7 @@ fix_app_dir(){ _fd_p="$1"; _fd_u="$2"; _fd_c="$3"
   $NS test -d "$_fd_p" || return 0
   $NS chown "$_fd_u:$_fd_u" "$_fd_p"; _fdr1=$?
   $NS chmod 0700 "$_fd_p"; _fdr2=$?
-  $NS chcon "u:object_r:app_data_file:s0:c$_fd_c,c258,c512,c768" "$_fd_p"; _fdr3=$?
+  $NS chcon "$(app_ctx "$(pkg_of_path "$_fd_p")")" "$_fd_p"; _fdr3=$?
   if [ "$_fdr1" -ne 0 ] || [ "$_fdr2" -ne 0 ] || [ "$_fdr3" -ne 0 ]; then
     say "fix_app_dir FAIL $_fd_p uid=$_fd_u cat=$_fd_c chown=$_fdr1 chmod=$_fdr2 chcon=$_fdr3"; SYNC_RC=1
   fi
@@ -686,7 +691,7 @@ restore_perms(){ _rp_db="$1"; _rp_uid="$2"; _rp_cat="$3"
   fix_app_dir "$(dirname "$_rp_db")" "$_rp_uid" "$_rp_cat"
     $NS test -e "$_f" || continue
     $NS chown "$_rp_uid:$_rp_uid" "$_f"
-    $NS chcon "u:object_r:app_data_file:s0:c$_rp_cat,c258,c512,c768" "$_f"
+    $NS chcon "$(app_ctx "$(pkg_of_path "$_rp_db")")" "$_f"
   done
 }
 
@@ -809,7 +814,7 @@ EOF
         $NS cp -a "$_s" "$_d"
         _du=$(uid_of_pkg "$_p"); _dc=$(cat_of "$($NS ls -ldZ "/data/user/0/$_p" 2>/dev/null)")
         [ -n "$_du" ] && $NS chown -R "$_du:$_du" "$_d"
-        [ -n "$_dc" ] && $NS chcon -R "u:object_r:app_data_file:s0:c$_dc,c258,c512,c768" "$_d"
+        [ -n "$_dc" ] && $NS chcon -R "$(app_ctx "$_p")" "$_d"
         say "RESTORE skills $_p rc=$?"
       fi
     fi
@@ -820,7 +825,7 @@ EOF
         $NS cp -a "$_s" "$_d"
         _du=$(uid_of_pkg "$_p"); _dc=$(cat_of "$($NS ls -ldZ "/data/user/0/$_p" 2>/dev/null)")
         [ -n "$_du" ] && $NS chown -R "$_du:$_du" "$_d"
-        [ -n "$_dc" ] && $NS chcon -R "u:object_r:app_data_file:s0:c$_dc,c258,c512,c768" "$_d"
+        [ -n "$_dc" ] && $NS chcon -R "$(app_ctx "$_p")" "$_d"
         say "RESTORE memory $_p rc=$?"
       fi
     fi
@@ -835,7 +840,7 @@ EOF
           if [ "$_trc" -eq 0 ]; then
             _dc=$(cat_of "$($NS ls -ldZ "/data/user/0/$_p" 2>/dev/null)")
             $NS chown -R root:root "/data/user/0/$_p/files/terminal"
-            [ -n "$_dc" ] && $NS find "/data/user/0/$_p/files/terminal" -path "$_d/dev" -prune -o \( -type f -o -type d \) -print0 | $NS xargs -0 -r chcon "u:object_r:app_data_file:s0:c$_dc,c258,c512,c768"
+            [ -n "$_dc" ] && $NS find "/data/user/0/$_p/files/terminal" -path "$_d/dev" -prune -o \( -type f -o -type d \) -print0 | $NS xargs -0 -r chcon "$(app_ctx "$_p")"
             say "RESTORE terminal $_p OK"
           else
             say "RESTORE_FAIL terminal $_p rc=$_trc"; _failed="$_failed $_p"
@@ -853,7 +858,7 @@ EOF
           $NS test -f "$_s/$_mf" || continue
           $NS cp -a "$_s/$_mf" "$_d/$_mf"
           [ -n "$_du" ] && $NS chown "$_du:$_du" "$_d/$_mf"
-          [ -n "$_dc" ] && $NS chcon "u:object_r:app_data_file:s0:c$_dc,c258,c512,c768" "$_d/$_mf"
+          [ -n "$_dc" ] && $NS chcon "$(app_ctx "$_p")" "$_d/$_mf"
           say "RESTORE model prefs $_p $_mf rc=$?"
         done
       fi
@@ -949,7 +954,7 @@ put(){ SRC="$1"; DST="$2"; UID_NUM="$3"; CAT="$4"
   $NS rm -rf "$DST"
   $NS cp -a "$SRC" "$DST"; R=$?
   $NS chown -R "$UID_NUM:$UID_NUM" "$DST"; R2=$?
-  $NS chcon -R "u:object_r:app_data_file:s0:c$CAT,c258,c512,c768" "$DST"; R3=$?
+  $NS chcon -R "$(app_ctx "$(pkg_of_path "$DST")")" "$DST"; R3=$?
   say "put $(basename "$DST") -> $DST cp=$R chown=$R2 chcon=$R3"
   if [ "$R" -ne 0 ] || [ "$R2" -ne 0 ] || [ "$R3" -ne 0 ]; then
     say "put FAIL $DST cp=$R chown=$R2 chcon=$R3"; SYNC_RC=1
@@ -1019,7 +1024,7 @@ sync_models(){
     fi
     for MSUF in "" "-wal" "-shm"; do
       MF="${M_DST}${MSUF}"; $NS test -e "$MF" || continue
-      $NS chown "$MUID:$MUID" "$MF"; $NS chcon "u:object_r:app_data_file:s0:c$MCAT,c258,c512,c768" "$MF"
+      $NS chown "$MUID:$MUID" "$MF"; $NS chcon "$(app_ctx "$MPKG")" "$MF"
     done
     MS_AFTER=$($NS "$SQLITE3" "$M_DST" "select 'model_providers',count(*) from model_providers union all select 'provider_models',count(*) from provider_models;" 2>/dev/null | tr '\n' ' ')
     say "models $MPKG before: $MS_BEFORE | after: $MS_AFTER | cols P=$(echo $MS_PCOLS | tr ',' ' ' | wc -w) M=$(echo $MS_MCOLS | tr ',' ' ' | wc -w) | rc=$MS_RC"
@@ -1065,7 +1070,7 @@ if [ "$DO_TERMINAL" = 1 ]; then
     say "terminal cp $1 rc=$R"
     $NS chown -R root:root "$D"
     say "dev/null label before: $(ls -lZ /dev/null 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^u:object_r:/) print $i}')"
-    $NS find "$D" -path "$D/debian/rootfs/dev" -prune -o \( -type f -o -type d \) -exec chcon "u:object_r:app_data_file:s0:c$3,c258,c512,c768" {} +; R3=$?
+    $NS find "$D" -path "$D/debian/rootfs/dev" -prune -o \( -type f -o -type d \) -exec chcon "$(app_ctx "$1")" {} +; R3=$?
     say "terminal OK $D"
     shift 3
   done
@@ -1080,7 +1085,7 @@ if [ "$DO_MODELS" = 1 ]; then
       [ -f "$SRC_P/shared_prefs/$f" ] || continue
       $NS cp -a "$SRC_P/shared_prefs/$f" "$D/$f"; R=$?
       $NS chown "$2:$2" "$D/$f"
-      $NS chcon "u:object_r:app_data_file:s0:c$3,c258,c512,c768" "$D/$f"
+      $NS chcon "$(app_ctx "$1")" "$D/$f"
       say "model $f -> $1 rc=$R"
     done
     shift 3
@@ -1199,7 +1204,7 @@ if [ -n "$CHAT_IDS" ]; then
       for CSUF in "" "-wal" "-shm"; do
         CF="${CDST}${CSUF}"; $NS test -e "$CF" || continue
         COUT=$($NS chown "$CUID:$CUID" "$CF" 2>&1); CR2=$?
-        COUT2=$($NS chcon "u:object_r:app_data_file:s0:c$CCAT,c258,c512,c768" "$CF" 2>&1); CR3=$?
+        COUT2=$($NS chcon "$(app_ctx "$CPKG")" "$CF" 2>&1); CR3=$?
         if [ "$CR2" -ne 0 ] || [ "$CR3" -ne 0 ]; then
           say "chat $CPKG perm chown=$CR2 chcon=$CR3 raw=$COUT|$COUT2 on $CF"
           SYNC_RC=1

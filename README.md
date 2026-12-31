@@ -5,6 +5,7 @@ Android 本地备份与同步工具 · Eta 数据同步
 在已 Root 的 Android 设备上，把 **Eta**（以及基于 Eta 的改版包）里的个人数据在本机多个安装包之间互相同步、整体导出为压缩包备份，或从已有备份中恢复。全部操作在本机完成，不经过任何服务器。
 
 - 应用名：Eta 同步（包名 `io.github.etasync`，versionName 2.1）
+- 当前版本：**通用版（Universal）** —— 同步脚本 `sync/eta_sync.sh` 不再写死 SELinux 类别槽位（详见下方「通用版改动」）
 - 组成：Android 应用（`app/`）+ 设备端同步脚本（`sync/eta_sync.sh`，运行位置 `/data/local/tmp/eta_sync.sh`）+ SQLite 迁移工具 `eta_migrate_sqlite3`
 - v2.1 起 APK 自包含：`assets/` 内置 `eta_sync.sh` 与 `eta_migrate_sqlite3`，首次启动自动释放到 `/data/local/tmp`
 - 许可：MIT（见 [LICENSE](LICENSE)）
@@ -28,22 +29,52 @@ Android 本地备份与同步工具 · Eta 数据同步
   - 导入：列出可用备份（目录、`.tar.gz`、`.zip`），二次确认后恢复；恢复前会先把当前状态预留到 `/data/local/tmp/eta_sync_preimport_<时间>` 以便回退。
 - **实时日志**：结果区实时滚动显示脚本输出（日志文件 `/data/local/tmp/eta_sync.log`）。
 
-## 下载安装
+## 当前版本：通用版（Universal）
 
-### 推荐：v2.1 一体化安装包（自包含）
+通用版是修掉「跨手机 SELinux 类别绑定」问题的版本，适用于任意一台已 Root 的手机、任意 SELinux category 槽位分配：
 
-- 下载地址：https://github.com/meng1long/eta-sync/releases/download/v2.1/eta-sync-v2.1.apk
-- 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.1.apk
-- 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
-- v2.1 起 APK 内置 `eta_sync.sh` 与 `eta_migrate_sqlite3`，首次启动自动释放到 `/data/local/tmp` 并补齐 busybox 路径，无需手动拷贝；仍需 Root 权限（首启会请求 su 授权）。
+- 原脚本有 11 处 `chcon` 把标签写死为 `u:object_r:app_data_file:s0:c56,c258,c512,c768` 形式（其中第二类类别写死 `c258`）。换一台手机后各 App 拿到的类别槽位不同（例如改版包落在 `c257`），写死的标签贴到目标包的数据目录上会贴错 SELinux 标签，导致改版 Eta 启动即闪退 / 无法读写自己的数据目录。
+- 通用版在脚本里新增两个函数：
+  - `app_ctx()`：用 `$NS ls -ldZ /data/user/0/<pkg>` 读取目标 App 自身目录的完整 `u:object_r:app_data_file:s0...` 标签并原样返回；
+  - `pkg_of_path()`：从 `/data/user/0/<pkg>/...` 路径里取出包名。
+- 11 处 `chcon` 全部改为 `chcon "$(app_ctx ...)"`（按目标文件所属的 App 包取其自己的标签贴回），脚本中不再写死任何类别数字；原版包与各改版包各自用自己的标签，互为独立。
+
+### 下载
 
 | 项目 | 值 |
 | --- | --- |
-| 版本 | v2.1（versionName 2.1，versionCode 3） |
+| 版本 | v2.1 通用版（versionName 2.1，versionCode 3） |
 | 包名 | `io.github.etasync` |
-| 内容 | APK 内置 `assets/eta_sync.sh` 与 `assets/eta_migrate_sqlite3`，首启自动释放 |
-| MD5 | `9e5ef8a8e33ba84fa03647929dc18daa` |
+| 签名 | `k.jks`（证书 SHA-256 `80388522ac0e1ac8601838933018ebeed3608f221100b41d77fd06b2388913db`），v1 / v2 / v3 |
+| 内容 | APK 内置 `assets/eta_sync.sh`（通用版，md5 `64e4874535d25ad2d5eac3f3e5a00e83`，58766 B）、`assets/eta_migrate_sqlite3` 与 `classes.dex`（md5 `615e225d3d8622e0a7e54d34cb5ebeeb`） |
+| MD5 | `713d5f50130ee9a0772ff311ecf1c65b` |
 | 大小 | 2191885 字节 |
+
+- **推荐下载（GitHub Release 直链，k.jks 签名，可无损覆盖历史安装包）**：https://github.com/meng1long/eta-sync/releases/download/v2.1/eta-sync-v2.1.apk
+- 备用直链（仓库内文件）：https://github.com/meng1long/eta-sync/raw/main/releases/eta-sync-v2.1.apk
+- 也可在 Releases 页面下载：https://github.com/meng1long/eta-sync/releases
+
+### 原始成品 `etasync_universal.apk`（外部 `CN=sn` 签名）
+
+| 项目 | 值 |
+| --- | --- |
+| 版本 | v2.1 通用版（versionName 2.1，versionCode 3） |
+| 包名 | `io.github.etasync` |
+| 签名 | 外部 `CN=sn` 证书（SHA-256 `234d6006b17c36c178313dd4c855263070062a61958bdbc087042479c1e7b4cd`） |
+| 内容 | `assets/eta_sync.sh`（通用版，md5 `64e4874535d25ad2d5eac3f3e5a00e83`）、`assets/eta_migrate_sqlite3`、`classes.dex`（md5 `615e225d3d8622e0a7e54d34cb5ebeeb`，DEFLATED） |
+| MD5 | `2d29eb1da1d1250225f953c000e88475` |
+| 大小 | 1098257 字节 |
+
+- Release 链接：https://github.com/meng1long/eta-sync/releases/download/v2.1/etasync_universal.apk
+- 仓库 raw 链接：https://github.com/meng1long/eta-sync/raw/main/releases/etasync_universal.apk
+
+> **签名注意**：`etasync_universal.apk` 使用外部 `CN=sn` 证书（SHA-256 `234d6006…`）签名，与本仓库 `k.jks` 签名的历史安装包（证书 SHA-256 `80388522…`）签名不同，不能直接覆盖安装；若装的是 `k.jks` 版，要改用它需先卸载旧版（或用 `adb install -d -k` 等保留数据的方式先卸载再装）。`k.jks` 版 `eta-sync-v2.1.apk` 可无损覆盖历史安装包。两者内容（`classes.dex`、`assets/eta_sync.sh`、`assets/eta_migrate_sqlite3`）完全一致，仅签名证书与 zip 压缩方式不同。
+
+### 源码对应关系
+
+- `app/src/io/github/etasync/MainActivity.java` 是干净可编译的 App 源码（`build_eta_sync.sh` 用它 `javac → D8` 编译）。
+- 其编译产物 `classes.dex`（md5 `615e225d3d8622e0a7e54d34cb5ebeeb`，82272 B）与 `etasync_universal.apk` / `eta-sync-v2.1.apk` 内的 `classes.dex` **字节级一致**。
+- 原始压缩包里的 `源码/java/MainActivity.java` 是用 jadx 对上述 APK 内的 `classes.dex` 反编译得到的文件，与 `app/src/.../MainActivity.java` 为同一程序（前者只作对照参考，维护请改后者）。
 
 ### 旧版：v2.0（需手动放置脚本）
 
@@ -55,9 +86,17 @@ Android 本地备份与同步工具 · Eta 数据同步
 | --- | --- |
 | 版本 | v2.0（versionName 2.0，versionCode 2） |
 | 包名 | `io.github.etasync` |
-| 签名 | v1 / v2 / v3 全部通过 |
+| 签名 | `k.jks`（证书 SHA-256 `80388522…`），v1 / v2 / v3 全部通过 |
 | MD5 | `1d9d91bab0a281dce2da14dcd75f0f00` |
 | 大小 | 86405 字节 |
+
+## 同步脚本 `sync/eta_sync.sh`
+
+| 项目 | 值 |
+| --- | --- |
+| 大小 | 58766 字节 |
+| MD5 | `64e4874535d25ad2d5eac3f3e5a00e83` |
+| 说明 | 通用版：11 处 `chcon` 全部改用 `$(app_ctx ...)` 运行时读取目标 App 自身 SELinux 标签，不再写死 `c258` / `c257` 等类别槽位 |
 
 ## 使用前提
 
@@ -79,7 +118,7 @@ Android 本地备份与同步工具 · Eta 数据同步
 sh build_eta_sync.sh
 ```
 
-产物位于脚本中的 `OUT` 目录：`eta_sync.apk`。
+产物位于脚本中的 `OUT` 目录：`eta_sync.apk`。脚本会把 `/data/local/tmp/eta_sync.sh` 与 `/data/local/tmp/eta_migrate_sqlite3` 一并打入 `assets/`（ZIP_STORED）。
 
 > **注意**：`build_eta_sync.sh` 中的路径与签名配置是按打包者当时的环境硬编码的，包括：
 > - `APP` / `OUT` / `BUILD`（源码工程与输出目录，如 `/data/local/tmp/eta/eta_sync_app`）
@@ -99,11 +138,15 @@ eta_sync_github/
 ├── build_eta_sync.sh               # App 构建脚本（javac → D8 → aapt2 → zipalign → apksigner）
 ├── create_repo.sh                  # 一键在 GitHub 创建公开仓库并推送本目录
 ├── app/
-│   ├── AndroidManifest.xml         # 应用清单（io.github.etasync / 2.1）
+│   ├── AndroidManifest.xml         # 应用清单（io.github.etasync / 2.1 / versionCode 3）
 │   └── src/io/github/etasync/
-│       └── MainActivity.java       # App 全部界面与逻辑（含 REPO_URL 常量）
+│       └── MainActivity.java       # App 全部界面与逻辑（可编译源码，含 REPO_URL 常量）
+├── releases/
+│   ├── eta-sync-v2.1.apk           # v2.1 通用版（k.jks 签名，可无损覆盖）
+│   ├── etasync_universal.apk       # v2.1 通用版原始成品（CN=sn 签名）
+│   └── eta-sync-v2.0.apk           # 旧版 v2.0
 ├── sync/
-│   └── eta_sync.sh                 # 设备端同步脚本（放在 /data/local/tmp/eta_sync.sh）
+│   └── eta_sync.sh                 # 设备端同步脚本（通用版，放在 /data/local/tmp/eta_sync.sh）
 ├── tools/
 │   ├── set_repo_url.sh             # 把仓库地址写入 MainActivity.java 的 REPO_URL 并重建
 │   └── install_on_device.sh        # 新手机一键安装/自检脚本（探测 busybox / sqlite3、装脚本、跑 list）
