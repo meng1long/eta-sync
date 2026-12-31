@@ -1,0 +1,100 @@
+# Eta 同步（eta-sync）
+
+Android 本地备份与同步工具 · Eta 数据同步
+
+在已 Root 的 Android 设备上，把 **Eta**（以及基于 Eta 的改版包）里的个人数据在本机多个安装包之间互相同步、整体导出为压缩包备份，或从已有备份中恢复。全部操作在本机完成，不经过任何服务器。
+
+- 应用名：Eta 同步（包名 `io.github.etasync`，versionName 2.0）
+- 组成：Android 应用（`app/`）+ 设备端同步脚本（`sync/eta_sync.sh`，运行位置 `/data/local/tmp/eta_sync.sh`）
+- 许可：MIT（见 [LICENSE](LICENSE)）
+
+## 功能介绍
+
+- **四项分类同步**：在「同步内容」里按需勾选
+  - 对话（可点「查看对话」查看并挑选具体会话，默认勾选）
+  - 技能与记忆
+  - 工具终端（体积较大，约 4.9G，同步较慢）
+  - 模型
+- **选择源**：源包决定「原始备份来源」，可选
+  - 原版包（`io.github.mangi.eta`）
+  - 已识别到的改版包（包名以 `io.github.mangi.eta` 开头且存在 `eta.db`，如 `.mod` / `.coexist` 等）
+  - 已导入备份（`tar.gz` 归档）——直接以一份备份作为数据源同步到目标包
+- **目标包**：可同时勾选多个已安装的 Eta 系包（含改版包）作为同步目标。
+- **对话按源实时刷新**：切换源包 / 已导入备份后，对话列表与会话数量会按当前源实时重新读取，不再沿用旧源的缓存结果。
+- **右上角关于页**：展示作者信息、致谢、源码仓库入口；源码仓库地址在构建时由 `REPO_URL` 常量写入，未配置时显示占位提示。
+- **导出备份 / 导入备份**：
+  - 导出：把所选源包的数据与 App 偏好打包为 `eta_sync_<时间戳>.tar.gz`（默认输出到 `/sdcard/Download/EtaSyncBackup/`），生成 `manifest.json` 并校验。
+  - 导入：列出可用备份（目录、`.tar.gz`、`.zip`），二次确认后恢复；恢复前会先把当前状态预留到 `/data/local/tmp/eta_sync_preimport_<时间>` 以便回退。
+- **实时日志**：结果区实时滚动显示脚本输出（日志文件 `/data/local/tmp/eta_sync.log`）。
+
+## 使用前提
+
+- 设备已获取 **Root**（实测环境为 OnePlus / ColorOS + **KernelSU**，Magisk 路径亦有兜底）。
+- 脚本通过 busybox 的 `nsenter -t 1 -m` 进入全局挂载命名空间操作其他应用的数据目录，因此需要：
+  - `/data/adb/ksu/bin/busybox`（KernelSU）或 `/data/adb/magisk/bin/busybox`（Magisk），且带 `nsenter`；
+  - 被同步的 Eta / 改版 Eta 包已安装并至少启动过一次（存在 `/data/user/0/<pkg>/databases/eta.db`）。
+- 设备端文件：
+  - 同步脚本：`/data/local/tmp/eta_sync.sh`（由本仓库 `sync/eta_sync.sh` 拷贝过去，`chmod 755`）
+  - SQLite 工具：`/data/local/tmp/eta_migrate_sqlite3`（可执行文件，用于跨版本列结构差异时迁移 `eta.db`；未随仓库分发，请自行准备并放到该路径）
+- App 需要授予 Root 权限（通过 `su` 调用 `/data/local/tmp/eta_sync.sh`）。
+
+## 构建步骤
+
+在装有 Android 构建工具链的 Linux 环境（JDK、`r8.jar`、`aapt2`、`zipalign`、`apksigner`、`android.jar`、python3）中执行：
+
+```sh
+sh build_eta_sync.sh
+```
+
+产物位于脚本中的 `OUT` 目录：`eta_sync.apk`。
+
+> **注意**：`build_eta_sync.sh` 中的路径与签名配置是按打包者当时的环境硬编码的，包括：
+> - `APP` / `OUT` / `BUILD`（源码工程与输出目录，如 `/data/local/tmp/eta/eta_sync_app`）
+> - `LK`（依赖目录 `android.jar`、`r8.jar`）
+> - `JAVAC` / `JAVA`（JDK 路径）
+> - 签名 keystore `/data/local/tmp/eta/eta-share/k.jks`、别名 `k` 与口令
+>
+> 在你自己的环境中构建前，请按实际情况改写这些变量与签名参数；`k.jks` 及其口令为打包者本地测试用密钥，发布前请替换为自己的 keystore（或改用 `apksigner sign --ks <你的 keystore>`），不要使用、也不要提交原 keystore。
+
+## 目录结构
+
+```text
+eta_sync_github/
+├── README.md                       # 本文件
+├── LICENSE                         # MIT 许可
+├── .gitignore                      # 忽略构建产物、APK、签名 keystore 等
+├── build_eta_sync.sh               # App 构建脚本（javac → D8 → aapt2 → zipalign → apksigner）
+├── create_repo.sh                  # 一键在 GitHub 创建公开仓库并推送本目录
+├── app/
+│   ├── AndroidManifest.xml         # 应用清单（io.github.etasync / 2.0）
+│   └── src/io/github/etasync/
+│       └── MainActivity.java       # App 全部界面与逻辑（含 REPO_URL 常量）
+├── sync/
+│   └── eta_sync.sh                 # 设备端同步脚本（放在 /data/local/tmp/eta_sync.sh）
+├── tools/
+│   └── set_repo_url.sh             # 把仓库地址写入 MainActivity.java 的 REPO_URL 并重建
+└── docs/
+    ├── README.md                   # 源工程归档索引
+    ├── 对话交接.md                  # 项目交接说明（功能、约束、实测结论、遗留）
+    └── 实现文档.md                  # 脚本与 App 实现细节、测试清单、故障排查
+```
+
+## 发布 / 设置仓库地址
+
+```sh
+# 一键创建 GitHub 公开仓库 eta-sync 并推送（token 只需 repo 权限，不会打印到终端）
+GITHUB_USER=meng1long GITHUB_TOKEN=<pat> sh create_repo.sh
+
+# 仅更新应用内「关于页」里的源码仓库地址并重建 App
+sh tools/set_repo_url.sh https://github.com/meng1long/eta-sync
+```
+
+## 致谢与作者
+
+- 原作者：**蛮吉（Mangi-11）** — Eta：https://github.com/Mangi-11/Eta
+- 作者酷安：https://www.coolapk.com/u/3960658 （酷安 ID 3960658）
+- 本工具基于 Eta 的本地数据目录结构开发，感谢蛮吉带来的 Eta。
+
+## 许可
+
+本项目采用 [MIT License](LICENSE) 开源。

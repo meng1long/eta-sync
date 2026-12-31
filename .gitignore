@@ -1,0 +1,24 @@
+# 构建产物
+out/
+build/
+*.apk
+*.apk.idsig
+*.class
+*.dex
+
+# 备份与导出
+*.tar.gz
+*.bak
+*.bak.*
+
+# 调试与 dump
+*.xml dump
+*.xml.dump
+ui_dump*.xml
+*.log
+
+# 签名与密钥（切勿提交）
+*.jks
+*.keystore
+*.p12
+*.pfx
